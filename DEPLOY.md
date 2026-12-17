@@ -1,4 +1,4 @@
-# DEPLOY — Quiniela del Mundial → `noxoroxo.com` (Droplet gradioFish)
+# DEPLOY — Quiniela del Mundial → `noxoroxo.com` (Droplet moibe-nyc3)
 
 Handoff para ejecutar el despliegue. Pensado para que lo corra **Claude Code en la
 terminal** (tiene la llave SSH funcionando vía agente + el `doctl` autenticado) o
@@ -7,16 +7,16 @@ el usuario a mano. Cada bloque es copy-paste.
 ## Contexto
 
 - **App**: SvelteKit + SQLite (Drizzle), `adapter-node`. Repo: `git@github.com:Moibe/quiniela.git` (rama `main`, privado).
-- **Droplet**: `gradioFish` — IP `165.22.53.200`, Ubuntu 24.10, usuario `root`. Corre varios Gradios bajo **pm2**, con **nginx** enrutando (configs en el repo hermano `nx-routes`, que se auto-despliega por GitHub Action al hacer push a `main`).
+- **Droplet**: `moibe-nyc3` — IP `129.212.154.247`, Ubuntu 24.04 LTS, usuario `root`. Corre varios Gradios bajo **pm2**, con **nginx** enrutando (configs en el repo hermano `nx-routes`, que se auto-despliega por GitHub Action al hacer push a `main`).
 - **Objetivo**: la quiniela será la **cara principal** de `noxoroxo.com` (apex), corriendo en `127.0.0.1:3000` bajo pm2. La portada estática anterior se mueve a `/portada`. Los demos Gradio (`/superheroes/`, `/fortnite/`, etc.) **no se tocan**.
-- **DNS/SSL**: `noxoroxo.com` (apex + www) ya apunta a `165.22.53.200` y ya tiene cert de Certbot válido → **NO hay que tocar DNS ni emitir cert nuevo**.
+- **DNS/SSL**: `noxoroxo.com` (apex + www) ya apunta a `129.212.154.247` y ya tiene cert de Certbot válido → **NO hay que tocar DNS ni emitir cert nuevo**.
 
 ## Prerrequisitos (en la terminal que ejecuta esto)
 
 1. Llave SSH cargada en el agente (si no, `ssh` no-interactivo falla):
    ```bash
    ssh-add        # teclea el passphrase una vez
-   ssh -o BatchMode=yes root@165.22.53.200 'echo OK conexión'   # debe imprimir: OK conexión
+   ssh -o BatchMode=yes root@129.212.154.247 'echo OK conexión'   # debe imprimir: OK conexión
    ```
 2. `doctl` autenticado (ya lo está): `doctl account get` debe responder.
 
@@ -28,7 +28,7 @@ el usuario a mano. Cada bloque es copy-paste.
 
 ### A0. Recon (decide ramas)
 ```bash
-ssh root@165.22.53.200 'echo "node:"; node -v; echo "npm:"; npm -v; echo "pm2:"; pm2 -v; \
+ssh root@129.212.154.247 'echo "node:"; node -v; echo "npm:"; npm -v; echo "pm2:"; pm2 -v; \
   echo ":3000:"; (ss -tlnp 2>/dev/null||true)|grep -E ":3000\b" || echo libre; \
   echo "code dir:"; ls -d ~/code 2>/dev/null || echo "no ~/code"; \
   echo "tools:"; command -v make gcc g++ python3 | tr "\n" " "; echo'
@@ -38,13 +38,13 @@ ssh root@165.22.53.200 'echo "node:"; node -v; echo "npm:"; npm -v; echo "pm2:";
 
 ### A1. Clonar el repo en `~/code`
 ```bash
-ssh root@165.22.53.200 'cd ~/code && git clone git@github.com:Moibe/quiniela.git quiniela && cd quiniela && git log --oneline -1'
+ssh root@129.212.154.247 'cd ~/code && git clone git@github.com:Moibe/quiniela.git quiniela && cd quiniela && git log --oneline -1'
 ```
 *(Si ya existía: `cd ~/code/quiniela && git pull origin main`.)*
 
 ### A2. Instalar dependencias
 ```bash
-ssh root@165.22.53.200 'cd ~/code/quiniela && npm ci'
+ssh root@129.212.154.247 'cd ~/code/quiniela && npm ci'
 ```
 *(`better-sqlite3` debería traer binario prebuilt para Ubuntu x64 + tu Node. Si intenta compilar y falla por falta de toolchain: `apt-get install -y build-essential python3`.)*
 
@@ -52,7 +52,7 @@ ssh root@165.22.53.200 'cd ~/code/quiniela && npm ci'
 > `.env` está en `.gitignore` (no viene en el repo). Hay que crearlo en el server.
 > **Pon una contraseña FUERTE** (no `abc123`).
 ```bash
-ssh root@165.22.53.200 'cat > ~/code/quiniela/.env <<EOF
+ssh root@129.212.154.247 'cat > ~/code/quiniela/.env <<EOF
 DATABASE_URL=./local.db
 ADMIN_PASSWORD=CAMBIA_ESTO_POR_ALGO_FUERTE
 ORIGIN=https://noxoroxo.com
@@ -67,25 +67,25 @@ echo ".env creado"'
 ### A4. Migrar + sembrar la base
 > Exportamos el `.env` al shell para no depender de la versión de Node (`--env-file` necesita Node ≥ 20.6).
 ```bash
-ssh root@165.22.53.200 'cd ~/code/quiniela && set -a && . ./.env && set +a && node scripts/migrate.mjs && node scripts/seed.mjs'
+ssh root@129.212.154.247 'cd ~/code/quiniela && set -a && . ./.env && set +a && node scripts/migrate.mjs && node scripts/seed.mjs'
 ```
 Debe imprimir `Migrations applied...` y `Seed OK → participantes: 29 | partidos: 72 | pronosticos: 2088`.
 
 ### A5. Build
 ```bash
-ssh root@165.22.53.200 'cd ~/code/quiniela && npm run build'
+ssh root@129.212.154.247 'cd ~/code/quiniela && npm run build'
 ```
 Debe terminar con `Using @sveltejs/adapter-node ✔ done` y generar `build/`.
 
 ### A6. Arrancar con pm2
 ```bash
-ssh root@165.22.53.200 'cd ~/code/quiniela && set -a && . ./.env && set +a && pm2 start build/index.js --name quiniela --update-env && pm2 save'
+ssh root@129.212.154.247 'cd ~/code/quiniela && set -a && . ./.env && set +a && pm2 start build/index.js --name quiniela --update-env && pm2 save'
 ```
 *(Node viejo vía nvm: añade `--interpreter "$HOME/.nvm/versions/node/vXX/bin/node"`.)*
 
 ### A7. Verificar que vive en :3000
 ```bash
-ssh root@165.22.53.200 'curl -s -o /dev/null -w "http=%{http_code}\n" http://127.0.0.1:3000/ ; pm2 ls | grep quiniela'
+ssh root@129.212.154.247 'curl -s -o /dev/null -w "http=%{http_code}\n" http://127.0.0.1:3000/ ; pm2 ls | grep quiniela'
 ```
 Debe dar `http=200` y la app `online` en pm2. **Solo si esto sale bien, sigue a la parte B.**
 
@@ -158,7 +158,7 @@ git add noxoroxo.com && git commit -m "noxoroxo.com: quiniela en apex, portada -
 
 ### B3. (Sanidad opcional, por SSH) probar config antes de confiar en el reload del Action:
 ```bash
-ssh root@165.22.53.200 'nginx -t && systemctl reload nginx'
+ssh root@129.212.154.247 'nginx -t && systemctl reload nginx'
 ```
 
 ---
@@ -176,11 +176,11 @@ curl -s -o /dev/null -w "/superheroes-> %{http_code}\n" https://noxoroxo.com/sup
 
 ## Redespliegue futuro (cuando cambie el código)
 ```bash
-ssh root@165.22.53.200 'cd ~/code/quiniela && git pull origin main && npm ci && set -a && . ./.env && set +a && (node scripts/migrate.mjs || true) && npm run build && pm2 restart quiniela --update-env'
+ssh root@129.212.154.247 'cd ~/code/quiniela && git pull origin main && npm ci && set -a && . ./.env && set +a && (node scripts/migrate.mjs || true) && npm run build && pm2 restart quiniela --update-env'
 ```
 
 ## Rollback rápido
-- App: `ssh root@165.22.53.200 'pm2 stop quiniela'` (los Gradios siguen; `noxoroxo.com/` daría 502 hasta revertir nginx).
+- App: `ssh root@129.212.154.247 'pm2 stop quiniela'` (los Gradios siguen; `noxoroxo.com/` daría 502 hasta revertir nginx).
 - nginx: revertir el commit en `nx-routes` y push (el Action recarga la versión anterior).
 
 ## Gotchas
